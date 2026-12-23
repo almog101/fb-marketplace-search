@@ -7,7 +7,7 @@ Entry point: `python3 <skill-dir>/scripts/fb_search.py [options] [-- <extra scra
 | Flag | Meaning |
 |---|---|
 | `--query` | Keyword to search (needs `--location`) |
-| `--location` | Marketplace slug, numeric ID, or city name (aliases: `Haifa` → `telaviv`, `Tel Aviv` → `telaviv`, `Jerusalem` → `jerusalem`, `NYC` → `nyc`, `LA` → `la`) |
+| `--location` | Marketplace slug, numeric ID, or place name. Logged-out Israeli slugs that work: `telaviv`, `jerusalem`. Country/city aliases are mapped with a `NOTE:` (`Israel`, `Haifa`, `חיפה`, `Netanya` → `telaviv`; `Beit Shemesh` → `jerusalem`; `Tel Aviv-Yafo` → `telaviv`; `NYC` → `nyc`; `LA` → `la`). Unmapped free-form names exit `2` instead of silently fetching a wrong-country feed |
 | `--category` | Browse a category instead of a keyword, e.g. `vehicles`, `electronics` (needs `--location`) |
 | `--url` / `--urls-file` | Browser-copied Marketplace URL(s); overrides `--location` and conflicts with `--query`/`--category` |
 | `--max-results N` | Cap total listings (default `50`); paginates past the 24 embedded on the page |
@@ -28,7 +28,8 @@ Entry point: `python3 <skill-dir>/scripts/fb_search.py [options] [-- <extra scra
 # basic keyword search
 python3 <skill-dir>/scripts/fb_search.py --query carhart --location telaviv
 
-# Haifa-area search (wrapper uses telaviv and says so)
+# Israel / Haifa-area search (no logged-out slug; wrapper uses telaviv and says so)
+python3 <skill-dir>/scripts/fb_search.py --query carhart --location Israel
 python3 <skill-dir>/scripts/fb_search.py --query carhart --location Haifa
 
 # exact browser URL (required for locations without a logged-out slug)

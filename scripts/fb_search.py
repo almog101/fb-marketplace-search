@@ -37,17 +37,38 @@ SCRAPER_SCRIPTS = {
     "selenium": "selenium_scraper.py",
 }
 
-# Logged-out Marketplace has no `haifa` slug: Facebook redirects it to a
-# generic feed outside Israel. Tel Aviv is the nearest working Israeli feed.
+# Logged-out Marketplace has no country-level or `haifa` slug: Facebook
+# redirects them to a generic feed outside Israel. `telaviv` and `jerusalem`
+# are the working Israeli feeds; the nearest one is used with an explicit note.
+_TLV_FALLBACK = ("telaviv", "No logged-out Marketplace slug for this location; searched telaviv (nearest working Israeli feed). "
+                           "For exact city coverage, copy a search URL from your browser and rerun with --url.")
+_JLM_FALLBACK = ("jerusalem", "No logged-out Marketplace slug for this location; searched jerusalem (nearest working Israeli feed). "
+                             "For exact city coverage, copy a search URL from your browser and rerun with --url.")
+_HAIFA_FALLBACK = ("telaviv", "Haifa has no logged-out Marketplace slug; searched telaviv (nearest working Israeli feed) instead. "
+                              "For exact Haifa coverage, copy a search URL from your browser and rerun with --url.")
 LOCATION_ALIASES = {
-    "haifa": ("telaviv", "Haifa has no logged-out Marketplace slug; searched the nearest working Israeli location (telaviv) instead."),
-    "חיפה": ("telaviv", "Haifa has no logged-out Marketplace slug; searched the nearest working Israeli location (telaviv) instead."),
-    "krayot": ("telaviv", "Krayot has no logged-out Marketplace slug; searched telaviv instead."),
+    "israel": _TLV_FALLBACK,
+    "ישראל": _TLV_FALLBACK,
+    "haifa": _HAIFA_FALLBACK,
+    "חיפה": _HAIFA_FALLBACK,
+    "krayot": _TLV_FALLBACK,
+    "נשר": _TLV_FALLBACK,
+    "netanya": _TLV_FALLBACK,
+    "נתניה": _TLV_FALLBACK,
+    "herzliya": _TLV_FALLBACK,
+    "הרצליה": _TLV_FALLBACK,
+    "rishon lezion": _TLV_FALLBACK,
+    "bat yam": _TLV_FALLBACK,
     "tel aviv": ("telaviv", None),
     "tel-aviv": ("telaviv", None),
+    "tel aviv-yafo": ("telaviv", None),
+    "tel-aviv-yafo": ("telaviv", None),
+    "tlv": ("telaviv", None),
     "תל אביב": ("telaviv", None),
     "jerusalem": ("jerusalem", None),
     "ירושלים": ("jerusalem", None),
+    "beit shemesh": _JLM_FALLBACK,
+    "בית שמש": _JLM_FALLBACK,
     "new york": ("nyc", None),
     "nyc": ("nyc", None),
     "los angeles": ("la", None),
@@ -56,8 +77,9 @@ LOCATION_ALIASES = {
 ISRAELI_HINTS = (
     "israel", "tel aviv", "jerusalem", "haifa", "lod", "herzliya", "bat yam",
     "rishon", "hadera", "haderah", "petah", "rehovot", "netanya", "ashdod",
-    "beer sheva", "נפה", "ישראל", "חיפה", "תל אביב",
+    "beer sheva", "ישראל", "חיפה", "תל אביב", "ירושלים", "רמלה", "פתח תקווה",
 )
+EXIT_WRONG_REGION = 7
 EXIT_NOTES = {
     0: "Complete.",
     1: "Scraper crashed — check stderr or rerun with --extra --dump-html.",
@@ -66,7 +88,13 @@ EXIT_NOTES = {
     4: "No listings found (empty search or removed listing).",
     5: "Nothing could be read (proxy pre-check, budget, fetch or API failure).",
     6: "Partial results written; see stop_reason (often rate_limited or capped).",
+    EXIT_WRONG_REGION: "Wrong region returned (Facebook ignored the location); rows were discarded. "
+                       "Use a supported slug (telaviv, jerusalem), a numeric location ID, or --url copied from your browser.",
 }
+
+
+class UsageError(Exception):
+    """Bad input that should stop before any request is made."""
 
 
 def log(msg: str) -> None:
@@ -138,15 +166,34 @@ def pick_backend(requested: str) -> str:
     return "playwright"
 
 
-def resolve_location(location: str | None) -> tuple[str | None, str | None]:
+def resolve_location(location: str | None) -> tuple[str | None, str | None, bool]:
+    """Map a user-facing location to a Marketplace slug/ID.
+
+    Returns (slug, fallback_note, is_israel_target). Unknown free-form city or
+    country names are rejected: Facebook silently ignores them and serves a
+    default US feed, which would look like a successful run.
+    """
     if not location:
-        return None, None
-    key = location.strip().lower()
-    # Strip common suffix noise while keeping slugs/IDs intact.
-    key = re.sub(r",?\s*(israel|_region|region)$", "", key).strip()
+        return None, None, False
+    raw = location.strip()
+    key = raw.lower()
     if key in LOCATION_ALIASES:
-        return LOCATION_ALIASES[key]
-    return location.strip(), None
+        slug, note = LOCATION_ALIASES[key]
+        return slug, note, True
+    # Strip common suffix noise while keeping slugs/IDs intact.
+    stripped = re.sub(r",?\s*(israel|_region|region)$", "", key).strip()
+    if stripped in LOCATION_ALIASES:
+        slug, note = LOCATION_ALIASES[stripped]
+        return slug, note, True
+    if not stripped:  # bare "Israel" or ", Israel"
+        return _TLV_FALLBACK[0], _TLV_FALLBACK[1], True
+    if re.search(r"[\s\u0590-\u05ff]", raw):
+        raise UsageError(
+            f"Unsupported free-form location {raw!r}: Facebook has no logged-out slug for it and "
+            "would silently return listings from another country. Use a known slug (telaviv, "
+            "jerusalem, nyc, ...), a numeric Marketplace location ID, or --url copied from your browser."
+        )
+    return raw, None, key in ("telaviv", "jerusalem") or any(h in key for h in ISRAELI_HINTS)
 
 
 def load_output(path: Path, fmt: str) -> list[dict]:
@@ -163,22 +210,40 @@ def load_output(path: Path, fmt: str) -> list[dict]:
 
 
 def print_summary(out_path: Path, meta_path: Path, fmt: str, location_note: str | None,
-                  location: str | None, rows_limit: int = 25) -> None:
+                  is_israel_target: bool, rows_limit: int = 25) -> bool:
+    """Print the compact report; return True when the region guard trips."""
     if location_note:
-        log(location_note)
+        print(f"NOTE: {location_note}")
+
+    rows = load_output(out_path, fmt)
+    wrong_region = False
+    if rows and is_israel_target:
+        israeli = sum(1 for r in rows if any(h in str(r.get("location_text") or "").lower()
+                                              for h in ISRAELI_HINTS))
+        wrong_region = israeli == 0
+
+    status_line = None
     if meta_path.exists():
         try:
             meta = json.loads(meta_path.read_text(encoding="utf-8"))
-            print(f"STATUS: {meta.get('status')} | stop_reason={meta.get('stop_reason')} | "
-                  f"rows={meta.get('product_count')} | capped={meta.get('capped')}")
+            status = "wrong_region" if wrong_region else meta.get("status")
+            status_line = (f"STATUS: {status} | stop_reason={meta.get('stop_reason')} | "
+                           f"rows={meta.get('product_count')} | capped={meta.get('capped')}")
             if meta.get("failed_urls"):
                 print(f"FAILED_URLS: {meta['failed_urls']}")
         except (ValueError, OSError):
             pass
-    else:
-        print("STATUS: unknown (no sidecar .meta.json)")
+    if status_line is None:
+        status_line = "STATUS: wrong_region (no sidecar .meta.json)" if wrong_region else "STATUS: unknown (no sidecar .meta.json)"
+    print(status_line)
 
-    rows = load_output(out_path, fmt)
+    if wrong_region:
+        print("WARNING: none of the returned listings are in Israel — Facebook ignored the location. "
+              "Rows are discarded; use a supported slug (telaviv, jerusalem), a numeric location ID, "
+              "or --url copied from your browser.")
+        print(f"RESULTS: none ({len(rows)} wrong-region rows discarded; saved in {out_path.name})")
+        return True
+
     if not rows:
         print("RESULTS: none")
     else:
@@ -189,21 +254,14 @@ def print_summary(out_path: Path, meta_path: Path, fmt: str, location_note: str 
                 title = title[:87] + "..."
             print(f"{i}. {title} | {row.get('price_text') or row.get('price')} | "
                   f"{row.get('location_text') or ''} | {row.get('product_url') or ''}")
-
-        # Guard against an unrecognized slug silently returning non-Israel listings.
-        if location and any(h in location.lower() for h in ISRAELI_HINTS):
-            israeli = sum(1 for r in rows if any(h in str(r.get("location_text") or "").lower()
-                                                  for h in ISRAELI_HINTS))
-            if israeli == 0:
-                print("WARNING: none of the returned listings are in Israel — the location slug was "
-                      "likely ignored. Copy a Marketplace search URL from your browser and rerun with --url.")
+    return False
 
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         description="Search Facebook Marketplace using the bundled scraper (setup is automatic).")
     p.add_argument("--query", help="Keyword to search, e.g. carhart")
-    p.add_argument("--location", help="Marketplace location slug/id or city name, e.g. telaviv, Haifa, nyc")
+    p.add_argument("--location", help="Marketplace slug/id, or a city/country name (Israel, Haifa -> telaviv; Jerusalem -> jerusalem)")
     p.add_argument("--category", help="Browse a category instead of a keyword, e.g. vehicles")
     p.add_argument("--url", help="Marketplace search/category/listing URL copied from a browser")
     p.add_argument("--urls-file", help="File with one Marketplace URL per line")
@@ -240,7 +298,12 @@ def main() -> int:
         return run([py, SCRAPER / "diff_runs.py", *args.diff], cwd=Path.cwd()).returncode
 
     cmd = [py, SCRAPER / SCRAPER_SCRIPTS[backend]]
-    loc, note = resolve_location(args.location)
+    try:
+        loc, note, is_israel_target = resolve_location(args.location)
+    except UsageError as e:
+        print(str(e), file=sys.stderr)
+        print(f"EXIT: 2 — {EXIT_NOTES[2]}")
+        return 2
     if args.query is not None:
         cmd += ["--query", args.query]
     if args.category is not None:
@@ -277,7 +340,9 @@ def main() -> int:
 
     rc = run(cmd, cwd=Path.cwd()).returncode
     meta_path = out_path.with_name(out_path.name + ".meta.json")
-    print_summary(out_path, meta_path, args.format, note, loc, args.max_results)
+    wrong_region = print_summary(out_path, meta_path, args.format, note, is_israel_target, args.max_results)
+    if wrong_region and rc == 0:
+        rc = EXIT_WRONG_REGION
     print(f"OUTPUT: {out_path} (+ {meta_path.name})")
     print(f"EXIT: {rc} — {EXIT_NOTES.get(rc, '')}")
     return rc
