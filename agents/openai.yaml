@@ -1,0 +1,5 @@
+interface:
+  display_name: "Facebook Marketplace Search"
+  short_description: "Search Facebook Marketplace listings with automatic setup"
+policy:
+  allow_implicit_invocation: false
