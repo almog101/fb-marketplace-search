@@ -17,15 +17,16 @@
 
 - **Wrong location / US results for an Israeli city or country**: Facebook
   Marketplace location slugs are literal path segments
-  (`facebook.com/marketplace/<slug>/`). Neither the country `Israel` nor `haifa`
-  has a logged-out slug — Facebook redirects both to a generic feed and returns
-  US/CA listings with `$` prices. The wrapper maps country/city aliases
-  (`Israel`, `Haifa`/`חיפה`, `Netanya`, `Beit Shemesh`, …) to `telaviv` or
-  `jerusalem` with a `NOTE:`, rejects unmapped free-form names with `EXIT: 2`,
-  and sets `STATUS: wrong_region` / `EXIT: 7` (discarding the rows) if the
-  returned rows contain no Israeli locations. For an exact city, ask the user to
-  open Marketplace in their browser, choose the location, and paste the resulting
-  search URL into `--url`.
+  (`facebook.com/marketplace/<slug>/` or `/marketplace/<numeric-id>/`). The
+  country `Israel` has no logged-out slug — Facebook redirects it to a generic
+  feed and returns US/CA listings with `$` prices. The wrapper maps country/city
+  aliases (`Israel`, `Netanya`, `Beit Shemesh`, …) to `telaviv` or `jerusalem`
+  with a `NOTE:`, maps `Haifa`/`חיפה` to Haifa's numeric location ID
+  `110619208966868` (exact coverage), rejects unknown free-form names with
+  `EXIT: 2`, and sets `STATUS: wrong_region` / `EXIT: 7` (discarding the rows) if
+  the returned rows contain no Israeli locations. For any other exact city, ask
+  the user to open Marketplace in their browser, choose the location, and paste
+  the resulting search URL (it carries the numeric location ID) into `--url`.
 - **`This content isn't available right now` on an item URL**: either the listing
   was removed/sold, or the ID is invalid. Always copy `product_url` verbatim from
   the JSON output rather than typing or reconstructing IDs.
@@ -35,9 +36,20 @@
 - **Empty combination**: `--sort price_ascend|price_descend` together with
   `--days-since-listed` has returned "No listings found" in live tests; use
   `creation_time_descend` or drop the price sort.
+- **`price_ascend` floods the top with ₪0 / ₪1 placeholders**: listings that
+  say "message for price" (or are free/wanted ads) are priced `0`/`1` by
+  Facebook, so `--sort price_ascend` puts dozens of them first and hides real
+  items. Combine it with a realistic `--min-price` (e.g. `--min-price 100`),
+  or sort differently and filter, and check `price_text` before relaying rows.
 - **Missing browser libraries on Linux**: `playwright install chromium` installs
   the browser but not always OS libraries; if launch fails with missing shared
   libraries, run `python3 <skill-dir>/.venv/bin/python -m playwright install-deps chromium`
   (needs sudo) or use `-- --cdp-endpoint`.
 - **Never overwrite good data silently**: a run with zero rows does not replace
-  the previous output file unless `-- --allow-empty` is set.
+  the previous output file unless `-- --allow-empty` is set. When this happens the
+  wrapper prints `STATUS: no new results written` and `RESULTS: none`; do not
+  present the older file in the working directory as this run's results.
+- **Unknown location names exit `2`**: Facebook serves a generic US feed with exit
+  `0` for unknown slugs, so the wrapper only accepts mapped aliases, `telaviv`,
+  `jerusalem`, numeric location IDs, or `--url`. Never bypass this by guessing a
+  slug; use `--url` with a browser-copied Marketplace search URL.

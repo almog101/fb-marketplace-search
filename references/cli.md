@@ -7,7 +7,7 @@ Entry point: `python3 <skill-dir>/scripts/fb_search.py [options] [-- <extra scra
 | Flag | Meaning |
 |---|---|
 | `--query` | Keyword to search (needs `--location`) |
-| `--location` | Marketplace slug, numeric ID, or place name. Logged-out Israeli slugs that work: `telaviv`, `jerusalem`. Country/city aliases are mapped with a `NOTE:` (`Israel`, `Haifa`, `חיפה`, `Netanya` → `telaviv`; `Beit Shemesh` → `jerusalem`; `Tel Aviv-Yafo` → `telaviv`; `NYC` → `nyc`; `LA` → `la`). Unmapped free-form names exit `2` instead of silently fetching a wrong-country feed |
+| `--location` | Marketplace slug, numeric ID, or place name. Verified logged-out Israeli slugs (2026-12-23): `telaviv`, `jerusalem`, `netanya`, `beersheba`, `ashdod`, `petah-tikva`, `kfar-saba`, `rehovot`, `modiin`, `tiberias`, `eilat`, `ramla`, `lod`, `raanana`, `kiryat-gat`, `dimona`, `afula`, `nahariya`; `Haifa`/`חיפה` map to the numeric location ID `110619208966868` (exact Haifa). Aliases accept English and Hebrew names (`Tel Aviv-Yafo`, `Beer Sheva`, `פתח תקווה`, ...). Cities with no logged-out slug fall back with a `NOTE:`: `Israel`/`ישראל`, `Herzliya`, `Bat Yam`, `Rishon LeZion`, `Krayot`, `נשר` → `telaviv`; `Beit Shemesh` → `jerusalem`; `NYC` → `nyc`; `LA` → `la`. Any other name exits `2` instead of silently fetching a US feed; use a numeric location ID (from a browser URL) or `--url` |
 | `--category` | Browse a category instead of a keyword, e.g. `vehicles`, `electronics` (needs `--location`) |
 | `--url` / `--urls-file` | Browser-copied Marketplace URL(s); overrides `--location` and conflicts with `--query`/`--category` |
 | `--max-results N` | Cap total listings (default `50`); paginates past the 24 embedded on the page |
@@ -28,9 +28,15 @@ Entry point: `python3 <skill-dir>/scripts/fb_search.py [options] [-- <extra scra
 # basic keyword search
 python3 <skill-dir>/scripts/fb_search.py --query carhart --location telaviv
 
-# Israel / Haifa-area search (no logged-out slug; wrapper uses telaviv and says so)
-python3 <skill-dir>/scripts/fb_search.py --query carhart --location Israel
+# Haifa (exact, via numeric location ID)
 python3 <skill-dir>/scripts/fb_search.py --query carhart --location Haifa
+
+# Country-level Israel has no logged-out slug; wrapper uses telaviv and says so
+python3 <skill-dir>/scripts/fb_search.py --query carhart --location Israel
+
+# Other Israeli cities with verified slugs work directly
+python3 <skill-dir>/scripts/fb_search.py --query "standing desk" --location netanya --out netanya.json
+python3 <skill-dir>/scripts/fb_search.py --query "standing desk" --location beersheba --out beersheba.json
 
 # exact browser URL (required for locations without a logged-out slug)
 python3 <skill-dir>/scripts/fb_search.py --url "https://www.facebook.com/marketplace/<slug>/search/?query=carhart"
@@ -39,8 +45,8 @@ python3 <skill-dir>/scripts/fb_search.py --url "https://www.facebook.com/marketp
 python3 <skill-dir>/scripts/fb_search.py --query "standing desk" --location nyc \
     --details --max-results 100 --format csv --out desk.csv
 
-# site filters
-python3 <skill-dir>/scripts/fb_search.py --query sofa --location london \
+# site filters (for a city with no known alias, pass a browser-copied search URL)
+python3 <skill-dir>/scripts/fb_search.py --query sofa --location nyc \
     --min-price 50 --max-price 300 --sort creation_time_descend --days-since-listed 7
 
 # compare two runs

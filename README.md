@@ -18,7 +18,7 @@ cp -r . ~/.agents/skills/fb-marketplace-search
 
 ```bash
 python3 scripts/fb_search.py --query carhart --location telaviv --max-results 50
-python3 scripts/fb_search.py --query carhart --location Haifa   # falls back to telaviv
+python3 scripts/fb_search.py --query carhart --location Haifa   # exact, via numeric location ID
 python3 scripts/fb_search.py --url "<browser-copied Marketplace search URL>"
 python3 scripts/fb_search.py --setup-only                      # pre-install venv + Chromium
 python3 scripts/fb_search.py --diff monday.json tuesday.json
